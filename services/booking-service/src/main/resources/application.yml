@@ -1,0 +1,47 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: booking-service
+
+  datasource:
+    # Chạy local: localhost. Chạy Docker Compose: DB_HOST=mysql-booking (đặt trong docker-compose.yml)
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/cinema_booking_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&characterEncoding=UTF-8
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        jdbc:
+          time_zone: Asia/Ho_Chi_Minh
+    show-sql: false
+
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: Asia/Ho_Chi_Minh
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+# Địa chỉ các service mà Booking Service gọi tới (api-contract.md mục 9.2)
+services:
+  movie:
+    url: ${MOVIE_SERVICE_URL:http://localhost:8082}
+  payment:
+    url: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+
+# Cấu hình nghiệp vụ theo api-contract.md
+cinema:
+  booking:
+    hold-minutes: 5          # thời gian giữ ghế
+    max-seats: 8             # tối đa ghế mỗi đơn
+    expire-scan-ms: 30000    # chu kỳ job quét đơn hết hạn
