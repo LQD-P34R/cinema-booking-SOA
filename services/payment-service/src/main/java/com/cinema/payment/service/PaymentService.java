@@ -3,7 +3,6 @@ package com.cinema.payment.service;
 import com.cinema.payment.dto.PaymentRequest;
 import com.cinema.payment.dto.PaymentResponse;
 import com.cinema.payment.entity.Payment;
-import com.cinema.payment.entity.PaymentProviderType;
 import com.cinema.payment.entity.PaymentStatus;
 import com.cinema.payment.provider.PaymentProvider;
 import com.cinema.payment.repository.PaymentRepository;
@@ -13,6 +12,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.cinema.payment.provider.ProviderPaymentResult;
 
 @Service
 public class PaymentService {
@@ -55,15 +55,34 @@ public class PaymentService {
                 return PaymentResponse.from(existingPayment.get());
             }
 
-            PaymentStatus status = paymentProvider.process(request);
+            var pendingPayment = paymentRepository
+                    .findFirstByBookingIdAndStatusOrderByIdDesc(
+                            request.getBookingId(),
+                            PaymentStatus.PENDING);
+
+            if (pendingPayment.isPresent()
+                    && pendingPayment.get().getProvider() == paymentProvider.type()
+                    && pendingPayment.get().getCheckoutUrl() != null) {
+                return PaymentResponse.from(pendingPayment.get());
+            }
 
             Payment payment = new Payment();
             payment.setBookingId(request.getBookingId());
             payment.setUserId(request.getUserId());
             payment.setAmount(request.getAmount());
             payment.setMethod(request.getMethod());
-            payment.setStatus(status);
-            payment.setProvider(PaymentProviderType.MOCK);
+            payment.setStatus(PaymentStatus.PENDING);
+            payment.setProvider(paymentProvider.type());
+
+            // Dùng ID Payment làm orderCode để payOS nhận mã duy nhất; Payment phải có ID trước khi tạo link.
+            payment = paymentRepository.saveAndFlush(payment);
+
+            ProviderPaymentResult providerResult = paymentProvider.process(request, payment.getId());
+            payment.setProviderOrderCode(providerResult.providerOrderCode());
+            payment.setStatus(providerResult.status());
+            payment.setProvider(providerResult.provider());
+            payment.setPaymentLinkId(providerResult.paymentLinkId());
+            payment.setCheckoutUrl(providerResult.checkoutUrl());
 
             Payment savedPayment = paymentRepository.saveAndFlush(payment);
 

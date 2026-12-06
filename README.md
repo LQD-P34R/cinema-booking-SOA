@@ -2,7 +2,7 @@
 
 Hệ thống đặt vé xem phim trực tuyến theo kiến trúc hướng dịch vụ (Service-Oriented Architecture), xây dựng bằng **Spring Boot** và **ReactJS**. Đồ án môn *Phát triển phần mềm hướng dịch vụ*.
 
-Khách hàng xem danh sách phim, chọn suất chiếu, chọn ghế, giữ ghế, thanh toán mô phỏng và nhận vé điện tử có mã QR. Quản trị viên quản lý phim, rạp, phòng chiếu, suất chiếu, đơn đặt vé và giao dịch.
+Khách hàng xem danh sách phim, chọn suất chiếu, chọn ghế, giữ ghế, thanh toán mô phỏng hoặc qua PayOS và nhận vé điện tử có mã QR. Quản trị viên quản lý phim, rạp, phòng chiếu, suất chiếu, đơn đặt vé và giao dịch.
 
 ## Kiến trúc
 
@@ -35,7 +35,7 @@ Nguyên tắc chính:
 - **Gateway kiểm tra JWT** rồi gắn header `X-User-Id` và `X-User-Role` xuống các service. Các service không tự đọc token, chỉ đọc header và tự kiểm tra quyền ADMIN.
 - **Booking Service sở hữu trạng thái ghế** (trống, đang giữ, đã bán). Movie Service chỉ quản lý cấu trúc ghế của phòng và giá. Frontend ghép hai nguồn này thành sơ đồ ghế.
 - **Frontend không gọi Payment Service trực tiếp.** Nó gọi `POST /api/bookings/{id}/pay`, Booking Service tự gọi Payment Service rồi trả kết quả.
-- Chi tiết endpoint, request, response và mã lỗi nằm trong [`docs/api-contract.md`](docs/api-contract.md). **Đây là tài liệu chuẩn của cả nhóm.**
+- Chi tiết endpoint, request, response và mã lỗi nằm trong [`docs/api-contract.md`](docs/api-contract.md). **Đây là tài liệu chuẩn của cả nhóm.** Cách bật PayOS, đăng ký webhook và kiểm tra luồng thanh toán nằm trong [`docs/payos-runbook.md`](docs/payos-runbook.md).
 
 ## Công nghệ
 
@@ -59,7 +59,7 @@ cinema-booking-SOA/
 │   ├── user-service/         Tài khoản, đăng nhập, JWT
 │   ├── movie-service/        Phim, rạp, phòng, ghế, suất chiếu
 │   ├── booking-service/      Đặt vé, giữ ghế, chống đặt trùng
-│   └── payment-service/      Thanh toán mô phỏng, giao dịch
+│   └── payment-service/      Giao dịch, provider mô phỏng và PayOS webhook
 ├── frontend/                 Giao diện khách hàng và quản trị
 ├── database/                 Script SQL
 ├── docs/                     api-contract.md, báo cáo, sơ đồ
@@ -95,7 +95,7 @@ Ghi chú:
 
 - Cổng MySQL trên máy là **3307 đến 3310** (tránh đụng MySQL cài sẵn ở 3306).
 - Mỗi service phải có `Dockerfile` trong thư mục của mình.
-- Đổi JWT secret: tạo file `.env` ở gốc repo (xem `.env.example`) rồi chạy lại.
+- Đổi JWT secret hoặc cấu hình PayOS: tạo/cập nhật file `.env` ở gốc repo (xem `.env.example`) rồi rebuild service. Để bật PayOS, đặt `PAYMENT_PROVIDER=payos`, điền ba khóa PayOS và cấu hình `INTERNAL_SERVICE_TOKEN` dùng chung giữa Booking Service và Payment Service. Không commit `.env`.
 
 ### Cách 2: Chạy từng phần trên máy
 
@@ -157,6 +157,11 @@ Với API thật, tài khoản admin do User Service tạo sẵn khi khởi đ�
 | `DB_HOST`, `DB_PORT` | Các service | `localhost`, `3306` | Địa chỉ MySQL |
 | `DB_USERNAME`, `DB_PASSWORD` | Các service | `root`, `root` | Tài khoản MySQL |
 | `JWT_SECRET` | Gateway, User Service | xem `application.yml` | Khóa ký JWT, **hai nơi phải giống nhau**, tối thiểu 32 ký tự |
+| `INTERNAL_SERVICE_TOKEN` | Booking, Payment Service | không có | Token nội bộ dùng chung để Payment gọi Booking |
+| `PAYMENT_PROVIDER` | Payment Service | `mock` | Chọn `mock` hoặc `payos` |
+| `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` | Payment Service | trống | Khóa kênh PayOS; chỉ điền trong `.env` |
+| `PAYOS_RETURN_URL`, `PAYOS_CANCEL_URL` | Payment Service | localhost Frontend | URL điều hướng sau checkout; không xác nhận thanh toán |
+| `BOOKING_SERVICE_URL` | Payment Service | `http://localhost:8083` | Địa chỉ Booking Service |
 | `USER_SERVICE_URL`, `MOVIE_SERVICE_URL`, `BOOKING_SERVICE_URL`, `PAYMENT_SERVICE_URL` | Gateway | `http://localhost:808x` | Địa chỉ các service |
 | `CINEMA_SEED_ENABLED` | Movie Service | `true` | Tắt nạp dữ liệu mẫu bằng `false` |
 | `VITE_API_URL` | Frontend (lúc build) | `http://localhost:8080` | Địa chỉ Gateway mà trình duyệt dùng |
@@ -181,7 +186,7 @@ Với API thật, tài khoản admin do User Service tạo sẵn khi khởi đ�
 ## Hạn chế đã biết
 
 - **Xóa hoặc đổi giờ suất chiếu đã có người đặt vé:** Movie Service không biết suất nào đã có vé (dữ liệu ở Booking Service) nên vẫn cho phép admin thao tác. Cách xử lý đầy đủ là Movie Service hỏi Booking Service trước khi xóa.
-- **Thanh toán chỉ là mô phỏng**, không tích hợp cổng thanh toán thật.
+- **Webhook PayOS thật cần HTTPS công khai** trỏ tới `/webhooks/payos`; callback localhost chỉ dùng kiểm tra cục bộ.
 - **Chưa có chức năng đổi loại từng ghế trên giao diện:** mặc định hai hàng cuối của phòng từ 4 hàng trở lên là ghế VIP.
 
 ## Lỗi thường gặp

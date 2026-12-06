@@ -13,6 +13,7 @@ x-common-env: &common-env
   DB_PASSWORD: root
   # PHẢI giống nhau ở Gateway và User Service. Muốn đổi: đặt biến JWT_SECRET trong file .env
   JWT_SECRET: ${JWT_SECRET:-cinema-booking-soa-secret-key-change-me-0123456789}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
   # Container mặc định chạy giờ UTC, ép về giờ Việt Nam để suất chiếu và hạn giữ ghế đúng giờ
   JAVA_TOOL_OPTIONS: "-Duser.timezone=Asia/Ho_Chi_Minh"
 
@@ -136,6 +137,12 @@ services:
       <<: *common-env
       DB_HOST: mysql-payment
       BOOKING_SERVICE_URL: http://booking-service:8083
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      PAYOS_CLIENT_ID: ${PAYOS_CLIENT_ID:-}
+      PAYOS_API_KEY: ${PAYOS_API_KEY:-}
+      PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:-}
+      PAYOS_RETURN_URL: ${PAYOS_RETURN_URL:-http://localhost:3000/payment-return}
+      PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:-http://localhost:3000/payment-cancel}
     ports:
       - "8084:8084"
     depends_on:

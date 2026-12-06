@@ -26,3 +26,16 @@ springdoc:
 
 payment:
   provider: ${PAYMENT_PROVIDER:mock}
+  payos:
+    client-id: ${PAYOS_CLIENT_ID:}
+    api-key: ${PAYOS_API_KEY:}
+    checksum-key: ${PAYOS_CHECKSUM_KEY:}
+    return-url: ${PAYOS_RETURN_URL:http://localhost:3000/payment-return}
+    cancel-url: ${PAYOS_CANCEL_URL:http://localhost:3000/payment-cancel}
+
+services:
+  booking:
+    url: ${BOOKING_SERVICE_URL:http://localhost:8083}
+
+internal:
+  service-token: ${INTERNAL_SERVICE_TOKEN:}

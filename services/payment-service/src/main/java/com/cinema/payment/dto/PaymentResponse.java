@@ -19,6 +19,8 @@ public class PaymentResponse {
     private final PaymentMethod method;
     private final Long amount;
     private final LocalDateTime createdAt;
+    private final String paymentLinkId;
+    private final String checkoutUrl;
 
     public static PaymentResponse from(Payment payment) {
         return new PaymentResponse(
@@ -28,6 +30,9 @@ public class PaymentResponse {
                 payment.getStatus(),
                 payment.getMethod(),
                 payment.getAmount(),
-                payment.getCreatedAt());
+                payment.getCreatedAt(),
+                payment.getPaymentLinkId(),
+                payment.getCheckoutUrl());
+
     }
 }

@@ -39,6 +39,9 @@ services:
   payment:
     url: ${PAYMENT_SERVICE_URL:http://localhost:8084}
 
+internal:
+  service-token: ${INTERNAL_SERVICE_TOKEN:}
+
 # Cấu hình nghiệp vụ theo api-contract.md
 cinema:
   booking:

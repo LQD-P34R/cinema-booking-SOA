@@ -75,7 +75,7 @@ Mọi endpoint còn lại cần token hợp lệ, nếu thiếu hoặc sai trả
 | Seat type | `STANDARD`, `VIP`, `COUPLE` |
 | Seat status (Booking quản lý) | `AVAILABLE`, `HELD`, `SOLD` |
 | Booking status | `PENDING_PAYMENT`, `CONFIRMED`, `CANCELLED`, `EXPIRED` |
-| Payment status | `SUCCESS`, `FAILED` |
+| Payment status | `PENDING`, `SUCCESS`, `FAILED` |
 | Payment method | `CARD`, `E_WALLET`, `BANK_TRANSFER` |
 
 ---
@@ -341,7 +341,7 @@ Trả về một booking. `403` nếu không phải chủ đơn (trừ ADMIN).
 
 ### POST /api/bookings/{id}/pay
 
-Booking Service **tự gọi Payment Service** (đồng bộ) rồi trả kết quả luôn. Frontend không gọi Payment trực tiếp.
+Booking Service gọi Payment Service để bắt đầu thanh toán. Với provider mô phỏng, kết quả có thể là `SUCCESS` hoặc `FAILED` ngay. Với payOS, Payment Service tạo link checkout và trả `PENDING`; Booking Service giữ đơn ở `PENDING_PAYMENT` và trả link cho Frontend. Frontend mở link checkout. Chỉ webhook hợp lệ từ payOS mới được dùng để cập nhật giao dịch cuối cùng và xác nhận hoặc hủy booking. Frontend không gọi Payment Service trực tiếp.
 
 Request:
 
@@ -349,9 +349,9 @@ Request:
 { "method": "CARD", "simulateResult": "SUCCESS" }
 ```
 
-`simulateResult` là tùy chọn (`SUCCESS` hoặc `FAILED`), dùng khi demo để ép kết quả. Nếu bỏ trống thì Payment Service tự quyết định (mặc định thành công).
+`simulateResult` chỉ dùng với provider mô phỏng, là tùy chọn (`SUCCESS` hoặc `FAILED`) để ép kết quả. Khi bỏ trống, provider mô phỏng mặc định thành công. Trường này không dùng với payOS.
 
-Response `200`:
+Response `200` khi bắt đầu thanh toán. Với provider mô phỏng thành công, response có `status = "CONFIRMED"` như ví dụ dưới đây. Với payOS, response vẫn giữ booking ở `PENDING_PAYMENT`, không có `ticketCode` hoặc `paidAt`, và có `payment.status = "PENDING"` cùng link checkout:
 
 ```json
 {
@@ -364,9 +364,34 @@ Response `200`:
 }
 ```
 
-Các trường booking khác (`movieTitle`, `seatLabels`...) vẫn có như ở mục `POST /api/bookings`. Mã QR do Frontend tự sinh từ `ticketCode`.
+Ví dụ response khi bắt đầu thanh toán payOS:
 
-Nếu thanh toán thất bại: `status` của booking thành `CANCELLED`, ghế được giải phóng, `payment.status = "FAILED"`, vẫn trả HTTP `200` để Frontend hiển thị kết quả. Lỗi `409` nếu đơn đã `EXPIRED`, `CANCELLED` hoặc đã `CONFIRMED`.
+```json
+{
+  "bookingId": 1001,
+  "status": "PENDING_PAYMENT",
+  "totalAmount": 180000,
+  "expiresAt": "2026-11-20T10:05:00",
+  "ticketCode": null,
+  "paidAt": null,
+  "payment": {
+    "paymentId": 501,
+    "status": "PENDING",
+    "method": "BANK_TRANSFER",
+    "amount": 180000,
+    "paymentLinkId": "payos-link-id",
+    "checkoutUrl": "https://pay.payos.vn/web/example"
+  }
+}
+```
+
+Frontend chuyển hướng khách tới `payment.checkoutUrl`. Khi khách quay lại từ payOS, Frontend tải lại booking hoặc chờ trạng thái được cập nhật. Các tham số từ `returnUrl` chỉ phục vụ điều hướng/hiển thị, không được dùng làm bằng chứng thanh toán.
+
+Các trường booking khác (`movieTitle`, `seatLabels`...) vẫn có như ở mục `POST /api/bookings`. Với giao dịch thành công, mã QR do Frontend tự sinh từ `ticketCode`.
+
+Với payOS, khi vừa tạo link thành công, booking giữ `status = "PENDING_PAYMENT"`, payment có `status = "PENDING"` và Frontend nhận `paymentLinkId`, `checkoutUrl`. Khi webhook đã xác minh báo thành công, Booking Service chuyển booking thành `CONFIRMED`, phát hành vé và lưu thời gian thanh toán. Khi webhook báo thất bại/hủy hoặc booking hết hạn theo chính sách đã thống nhất, Booking Service cập nhật trạng thái tương ứng và giải phóng ghế. Kết quả cuối cùng được cập nhật sau webhook; không xác nhận booking dựa trên redirect của trình duyệt.
+
+Với provider mô phỏng, nếu thanh toán thất bại thì booking thành `CANCELLED`, ghế được giải phóng, `payment.status = "FAILED"`, vẫn trả HTTP `200` để Frontend hiển thị kết quả. Lỗi `409` nếu đơn đã `EXPIRED`, `CANCELLED` hoặc đã `CONFIRMED`.
 
 **Chống thanh toán lặp:** gọi `pay` lần hai trên đơn đã `CONFIRMED` thì trả lại đúng kết quả cũ, không tạo giao dịch mới.
 
@@ -410,6 +435,22 @@ Query tùy chọn: `status`. Trả về mảng giao dịch.
 
 Trả về giao dịch của đơn. Chỉ chủ đơn hoặc ADMIN xem được. `404` nếu chưa có.
 
+### POST /webhooks/payos (PayOS gọi, không đi qua Gateway)
+
+PayOS gửi webhook tới cổng công khai `8084`. Payment Service xác minh `signature` bằng checksum key, đối chiếu `orderCode`, `amount` và `paymentLinkId`, cập nhật `PENDING` thành kết quả cuối, rồi đồng bộ kết quả tới Booking Service. Chỉ trả `200 {"received":true}` sau khi Booking Service xác nhận đã áp dụng callback. Nếu Booking Service tạm thời không khả dụng, Payment Service trả lỗi `5xx` để PayOS gửi lại; cả hai service xử lý callback lặp theo cách idempotent.
+
+Đăng ký URL HTTPS công khai dạng `https://<domain>/webhooks/payos` trong PayOS. Không dùng `returnUrl` để xác nhận giao dịch.
+
+### POST /internal/bookings/{bookingId}/payment-result (chỉ Payment Service gọi)
+
+Không đi qua Gateway. Bắt buộc header `X-Internal-Service-Token` khớp với `INTERNAL_SERVICE_TOKEN` được cấu hình giống nhau ở Booking Service và Payment Service. Request chỉ nhận kết quả cuối `SUCCESS` hoặc `FAILED`:
+
+```json
+{ "paymentId": 501, "status": "SUCCESS", "method": "BANK_TRANSFER", "amount": 180000 }
+```
+
+Booking Service kiểm tra số tiền và paymentId, khóa booking trong transaction; `SUCCESS` xác nhận booking, ghi `paidAt`, phát hành ticketCode; `FAILED` hủy booking và giải phóng ghế. Gửi lại cùng callback trả lại trạng thái đã áp dụng, không phát hành vé hoặc xử lý ghế lần nữa.
+
 ---
 
 ## 6. Gateway: bảng định tuyến
@@ -432,8 +473,9 @@ Thứ tự khớp từ trên xuống dưới:
 1. `GET /api/movies`, rồi `GET /api/showtimes?movieId=1`
 2. `GET /api/showtimes/10/seats` (cấu trúc) cộng `GET /api/showtimes/10/seat-status` (trạng thái), Frontend ghép thành sơ đồ ghế
 3. `POST /api/bookings` (giữ ghế, nhận `expiresAt`)
-4. `POST /api/bookings/{id}/pay` (thanh toán, nhận `ticketCode`)
-5. `GET /api/bookings/my` (xem lịch sử vé)
+4. `POST /api/bookings/{id}/pay` (mô phỏng: nhận kết quả ngay; payOS: nhận `PENDING` và `checkoutUrl`, rồi chuyển khách sang trang checkout)
+5. payOS gửi webhook tới Payment Service; sau khi xác minh, Payment cập nhật giao dịch và gọi API nội bộ để Booking chốt booking.
+6. `GET /api/bookings/my` (xem lịch sử vé)
 
 ## 8. Việc mỗi người cần làm theo contract
 
@@ -466,6 +508,7 @@ Hãy đọc cấu hình từ biến môi trường **kèm giá trị mặc đị
 | `MOVIE_SERVICE_URL` | `http://localhost:8082` | Booking Service | Gọi Movie Service |
 | `PAYMENT_SERVICE_URL` | `http://localhost:8084` | Booking Service | Gọi Payment Service |
 | `BOOKING_SERVICE_URL` | `http://localhost:8083` | Payment Service | Thông báo kết quả cho Booking Service |
+| `INTERNAL_SERVICE_TOKEN` | token ngẫu nhiên dùng chung | Booking Service, Payment Service | Xác thực callback nội bộ Payment → Booking |
 
 Mẫu cấu hình kết nối database (thay `cinema_booking_db` bằng database của service mình):
 
@@ -505,10 +548,11 @@ Frontend đã được viết sẵn theo các trường dưới đây. Response 
 | `GET /api/showtimes/{id}/seat-status` | `seats[].seatId`, `seats[].status` (`HELD` hoặc `SOLD`) |
 | Mọi response đơn đặt vé (`POST /api/bookings`, `GET /api/bookings/my`, `GET /api/bookings/{id}`, `POST .../pay`, `POST .../cancel`, `GET /api/bookings`) | `bookingId`, `status`, `totalAmount`, `expiresAt`, `showtimeId`, `movieTitle`, `cinemaName`, `roomName`, `startTime`, `seatLabels`, `ticketCode`, `createdAt`, `paidAt` (khi đã thanh toán) |
 | `GET /api/bookings` (ADMIN) | các trường trên **và `userId`** |
-| `GET /api/payments` (ADMIN) | `paymentId`, `bookingId`, `status`, `method`, `amount`, `createdAt` (và `userId` nếu có) |
-| `GET /api/payments/booking/{bookingId}` | `paymentId`, `status`, `method`, `amount`, `createdAt` |
+| `GET /api/payments` (ADMIN) | `paymentId`, `bookingId`, `status`, `method`, `amount`, `createdAt`, `paymentLinkId`, `checkoutUrl` (và `userId` nếu có) |
+| `GET /api/payments/booking/{bookingId}` | `paymentId`, `status`, `method`, `amount`, `createdAt`, `paymentLinkId`, `checkoutUrl` |
+| `POST /api/bookings/{id}/pay` khi payOS trả `PENDING` | `payment.status`, `payment.paymentLinkId`, `payment.checkoutUrl`; booking vẫn `PENDING_PAYMENT` |
 | Mọi lỗi | `message` (hiển thị trực tiếp cho người dùng, nên viết bằng tiếng Việt) |
 
 Lưu ý về ghế trong `seat-status`: ghế đang chờ thanh toán là `HELD`, ghế đã thanh toán là `SOLD`, ghế trống thì **không có** trong danh sách.
 
-Lưu ý về `POST /api/bookings/{id}/pay`: khi thanh toán thất bại vẫn trả HTTP `200` với `status = CANCELLED`. Frontend dựa vào trường `status` chứ không dựa vào mã lỗi HTTP.
+Lưu ý về `POST /api/bookings/{id}/pay`: với provider mô phỏng, khi thanh toán thất bại vẫn trả HTTP `200` với booking `status = CANCELLED`. Với payOS, response ban đầu là booking `PENDING_PAYMENT` và payment `PENDING`; chỉ trạng thái được xác minh qua webhook mới quyết định kết quả cuối cùng. Frontend không được coi redirect từ payOS là xác nhận thanh toán.

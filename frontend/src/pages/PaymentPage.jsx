@@ -76,6 +76,15 @@ export default function PaymentPage() {
         method,
         simulateResult: simulateFail ? 'FAILED' : undefined,
       });
+      if (result.payment?.status === 'PENDING') {
+        setBooking(result);
+        if (result.payment.checkoutUrl) {
+          window.location.assign(result.payment.checkoutUrl);
+          return;
+        }
+        setActionError('Giao dịch đang chờ thanh toán nhưng chưa có đường dẫn checkout.');
+        return;
+      }
       if (result.status === 'CONFIRMED') {
         navigate(`/tickets/${bookingId}`, { replace: true });
         return;

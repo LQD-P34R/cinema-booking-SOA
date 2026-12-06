@@ -21,7 +21,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Nghiệp vụ đặt vé. Dùng TransactionTemplate thay cho @Transactional cả hàm để KHÔNG giữ transaction
+ * Nghiệp vụ đặt vé. Dùng TransactionTemplate thay cho @Transactional cả hàm để
+ * KHÔNG giữ transaction
  * (và khóa dòng) trong lúc chờ HTTP tới Movie Service hoặc Payment Service.
  */
 @Service
@@ -38,12 +39,12 @@ public class BookingService {
     private final int maxSeats;
 
     public BookingService(BookingRepository bookings,
-                          BookingSeatRepository bookingSeats,
-                          MovieClient movieClient,
-                          PaymentClient paymentClient,
-                          PlatformTransactionManager txManager,
-                          @Value("${cinema.booking.hold-minutes:5}") int holdMinutes,
-                          @Value("${cinema.booking.max-seats:8}") int maxSeats) {
+            BookingSeatRepository bookingSeats,
+            MovieClient movieClient,
+            PaymentClient paymentClient,
+            PlatformTransactionManager txManager,
+            @Value("${cinema.booking.hold-minutes:5}") int holdMinutes,
+            @Value("${cinema.booking.max-seats:8}") int maxSeats) {
         this.bookings = bookings;
         this.bookingSeats = bookingSeats;
         this.movieClient = movieClient;
@@ -72,7 +73,8 @@ public class BookingService {
             throw ApiException.badRequest("Mỗi đơn chỉ được đặt tối đa " + maxSeats + " ghế");
         }
 
-        // 1. Hỏi Movie Service: suất chiếu, ghế hợp lệ, giá (gọi HTTP, chưa mở transaction)
+        // 1. Hỏi Movie Service: suất chiếu, ghế hợp lệ, giá (gọi HTTP, chưa mở
+        // transaction)
         ShowtimeInfo showtime = movieClient.getShowtime(req.showtimeId());
         if (!showtime.startTime().isAfter(LocalDateTime.now())) {
             throw ApiException.badRequest("Suất chiếu đã bắt đầu, không thể đặt vé");
@@ -95,7 +97,7 @@ public class BookingService {
         try {
             return tx.execute(status -> {
                 LocalDateTime now = LocalDateTime.now();
-                expireOverdue(now);   // dọn đơn quá hạn để ghế của chúng được trả lại ngay
+                expireOverdue(now); // dọn đơn quá hạn để ghế của chúng được trả lại ngay
 
                 List<String> keys = chosen.stream()
                         .map(s -> BookingSeat.lockKeyOf(req.showtimeId(), s.id()))
@@ -126,7 +128,8 @@ public class BookingService {
                     bs.setLockKey(BookingSeat.lockKeyOf(req.showtimeId(), s.id()));
                     booking.addSeat(bs);
                 }
-                // flush ngay: nếu hai request cùng lúc thì ràng buộc UNIQUE (lock_key) chỉ cho một request thắng
+                // flush ngay: nếu hai request cùng lúc thì ràng buộc UNIQUE (lock_key) chỉ cho
+                // một request thắng
                 bookings.saveAndFlush(booking);
                 return BookingResponse.from(booking);
             });
@@ -167,14 +170,15 @@ public class BookingService {
         }
         requirePending(booking);
         if (booking.getExpiresAt().isBefore(LocalDateTime.now())) {
-            throw ApiException.conflict("Đơn đặt vé đã hết hạn giữ ghế");   // job sẽ chuyển sang EXPIRED
+            throw ApiException.conflict("Đơn đặt vé đã hết hạn giữ ghế"); // job sẽ chuyển sang EXPIRED
         }
 
         // Bước 2: gọi Payment Service (đồng bộ), không giữ transaction
         PaymentResult result = paymentClient.pay(new PaymentRequest(
                 booking.getId(), userId, booking.getTotalAmount(), req.method(), req.simulateResult()));
 
-        // Bước 3: áp dụng kết quả, khóa dòng để không đè với job hết hạn hoặc lần thanh toán song song
+        // Bước 3: áp dụng kết quả, khóa dòng để không đè với job hết hạn hoặc lần thanh
+        // toán song song
         return tx.execute(status -> {
             Booking locked = bookings.findByIdForUpdate(id)
                     .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn đặt vé " + id));
@@ -183,27 +187,92 @@ public class BookingService {
             }
             if (locked.getStatus() != BookingStatus.PENDING_PAYMENT) {
                 // Đơn bị hủy hoặc hết hạn đúng lúc đang thanh toán.
-                // TODO: nếu result.status() == SUCCESS thì cần hoàn tiền (bên Payment Service chưa có endpoint).
+                // TODO: nếu result.status() == SUCCESS thì cần hoàn tiền (bên Payment Service
+                // chưa có endpoint).
                 throw ApiException.conflict("Đơn đặt vé không còn ở trạng thái chờ thanh toán");
             }
 
             PaymentSummary summary = new PaymentSummary(
                     result.paymentId(), result.status(),
                     result.method() != null ? result.method() : req.method(),
-                    result.amount() != null ? result.amount() : locked.getTotalAmount());
+                    result.amount() != null ? result.amount() : locked.getTotalAmount(),
+                    result.paymentLinkId(),
+                    result.checkoutUrl());
+
+            // Ghi nhận paymentId ngay cả khi PayOS còn chờ để callback sau này
+            // được đối chiếu với đúng giao dịch.
+            locked.setPaymentId(result.paymentId());
+            locked.setPaymentMethod(summary.method());
 
             if (result.status() == PaymentStatus.SUCCESS) {
-                locked.setStatus(BookingStatus.CONFIRMED);   // ghế chuyển SOLD (vẫn giữ lock_key)
+                locked.setStatus(BookingStatus.CONFIRMED); // ghế chuyển SOLD (vẫn giữ lock_key)
                 locked.setPaidAt(LocalDateTime.now());
                 locked.setTicketCode(newTicketCode(locked.getId()));
-                locked.setPaymentId(result.paymentId());
-                locked.setPaymentMethod(req.method());
+            } else if (result.status() == PaymentStatus.PENDING) {
+                // Giữ đơn và ghế; webhook hợp lệ sẽ hoàn tất booking sau.
+                return BookingResponse.from(locked, summary);
             } else {
-                // Hành động bù: hủy đơn, trả ghế. Vẫn trả HTTP 200 để Frontend hiển thị kết quả.
+                // Hành động bù: hủy đơn, trả ghế. Vẫn trả HTTP 200 để Frontend hiển thị kết
+                // quả.
                 locked.setStatus(BookingStatus.CANCELLED);
                 locked.releaseSeats();
             }
             return BookingResponse.from(locked, summary);
+        });
+    }
+
+    /** Áp dụng kết quả cuối từ Payment Service, khóa booking để callback lặp an toàn. */
+    public BookingResponse applyPaymentResult(Long bookingId, PaymentResultNotification result) {
+        return tx.execute(status -> {
+            Booking booking = bookings.findByIdForUpdate(bookingId)
+                    .orElseThrow(() -> ApiException.notFound("Không tìm thấy đơn đặt vé " + bookingId));
+
+            if (result.status() == PaymentStatus.PENDING) {
+                throw ApiException.badRequest("Callback phải chứa trạng thái thanh toán cuối cùng");
+            }
+            if (!booking.getTotalAmount().equals(result.amount())) {
+                throw ApiException.conflict("Số tiền thanh toán không khớp đơn đặt vé");
+            }
+            if (booking.getPaymentId() != null && !booking.getPaymentId().equals(result.paymentId())) {
+                throw ApiException.conflict("Payment ID không khớp giao dịch của đơn đặt vé");
+            }
+
+            // Callback gửi lại sau khi đã áp dụng: trả kết quả hiện tại, không phát hành vé mới.
+            if (booking.getStatus() == BookingStatus.CONFIRMED) {
+                if (result.status() == PaymentStatus.SUCCESS
+                        && Objects.equals(booking.getPaymentId(), result.paymentId())) {
+                    return BookingResponse.from(booking, confirmedPayment(booking));
+                }
+                throw ApiException.conflict("Đơn đã được xác nhận với kết quả thanh toán khác");
+            }
+            if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.EXPIRED) {
+                if (result.status() == PaymentStatus.FAILED
+                        && Objects.equals(booking.getPaymentId(), result.paymentId())) {
+                    return BookingResponse.from(booking,
+                            new PaymentSummary(result.paymentId(), result.status(), result.method(), result.amount(), null, null));
+                }
+                throw ApiException.conflict("Đơn đã hủy hoặc hết hạn trước khi nhận kết quả thanh toán");
+            }
+            if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
+                throw ApiException.conflict("Đơn không ở trạng thái chờ thanh toán");
+            }
+
+            booking.setPaymentId(result.paymentId());
+            booking.setPaymentMethod(result.method());
+            if (result.status() == PaymentStatus.SUCCESS) {
+                booking.setStatus(BookingStatus.CONFIRMED);
+                booking.setPaidAt(LocalDateTime.now());
+                if (booking.getTicketCode() == null) {
+                    booking.setTicketCode(newTicketCode(booking.getId()));
+                }
+            } else {
+                booking.setStatus(BookingStatus.CANCELLED);
+                booking.releaseSeats();
+            }
+
+            PaymentSummary summary = new PaymentSummary(
+                    result.paymentId(), result.status(), result.method(), result.amount(), null, null);
+            return BookingResponse.from(booking, summary);
         });
     }
 
@@ -227,7 +296,10 @@ public class BookingService {
 
     // ================= Hết hạn giữ ghế =================
 
-    /** Chuyển các đơn PENDING_PAYMENT quá expiresAt sang EXPIRED và trả ghế. Trả về số đơn đã xử lý. */
+    /**
+     * Chuyển các đơn PENDING_PAYMENT quá expiresAt sang EXPIRED và trả ghế. Trả về
+     * số đơn đã xử lý.
+     */
     public int expireOverdue() {
         Integer count = tx.execute(status -> expireOverdue(LocalDateTime.now()));
         return count == null ? 0 : count;
@@ -263,7 +335,8 @@ public class BookingService {
     }
 
     private PaymentSummary confirmedPayment(Booking b) {
-        return new PaymentSummary(b.getPaymentId(), PaymentStatus.SUCCESS, b.getPaymentMethod(), b.getTotalAmount());
+        return new PaymentSummary(b.getPaymentId(), PaymentStatus.SUCCESS, b.getPaymentMethod(), b.getTotalAmount(),
+                null, null);
     }
 
     private String newTicketCode(Long bookingId) {

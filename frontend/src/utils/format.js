@@ -60,6 +60,7 @@ export const BOOKING_STATUS = {
 };
 
 export const PAYMENT_STATUS = {
+  PENDING: { label: 'Đang chờ thanh toán', badge: 'badge-gold' },
   SUCCESS: { label: 'Thành công', badge: 'badge-green' },
   FAILED: { label: 'Thất bại', badge: 'badge-red' },
 };
