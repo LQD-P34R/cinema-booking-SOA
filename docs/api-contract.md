@@ -439,6 +439,8 @@ Trả về giao dịch của đơn. Chỉ chủ đơn hoặc ADMIN xem được.
 
 PayOS gửi webhook tới cổng công khai `8084`. Payment Service xác minh `signature` bằng checksum key, đối chiếu `orderCode`, `amount` và `paymentLinkId`, cập nhật `PENDING` thành kết quả cuối, rồi đồng bộ kết quả tới Booking Service. Chỉ trả `200 {"received":true}` sau khi Booking Service xác nhận đã áp dụng callback. Nếu Booking Service tạm thời không khả dụng, Payment Service trả lỗi `5xx` để PayOS gửi lại; cả hai service xử lý callback lặp theo cách idempotent.
 
+Webhook có chữ ký hợp lệ nhưng không khớp payment đã lưu (ví dụ payload mẫu khi xác nhận URL) được ghi log và ACK `200`; chữ ký sai vẫn trả `400`.
+
 Đăng ký URL HTTPS công khai dạng `https://<domain>/webhooks/payos` trong PayOS. Không dùng `returnUrl` để xác nhận giao dịch.
 
 ### POST /internal/bookings/{bookingId}/payment-result (chỉ Payment Service gọi)

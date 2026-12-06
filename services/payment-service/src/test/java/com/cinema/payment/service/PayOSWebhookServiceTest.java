@@ -94,6 +94,19 @@ class PayOSWebhookServiceTest {
         verify(payments, never()).save(payment);
     }
 
+    @Test
+    void acknowledgesVerifiedPayOSWebhookForUnknownOrderCode() {
+        WebhookData sample = data(3000L);
+        sample.setOrderCode(123L);
+        when(webhooks.verify(webhook)).thenReturn(sample);
+        when(payments.findPayOSPaymentForUpdate(123L)).thenReturn(Optional.empty());
+
+        service.handle(webhook);
+
+        verify(payments, never()).save(payment);
+        verify(bookingClient, never()).notifyBooking(payment);
+    }
+
     private WebhookData data(Long amount) {
         WebhookData data = new WebhookData();
         data.setOrderCode(501L);

@@ -54,7 +54,7 @@ PayOS không thể gọi `localhost`. Dùng địa chỉ HTTPS công khai hoặc
 https://<host-cong-khai>/webhooks/payos
 ```
 
-Xác nhận URL theo quy trình PayOS. Khi xác nhận, PayOS có thể gửi payload mẫu không gắn với một payment đang lưu; phản hồi `404` trong trường hợp đó không chứng minh giao dịch thật thất bại. Hãy tiếp tục bằng một giao dịch checkout có `orderCode` và số tiền khớp dữ liệu Payment.
+Xác nhận URL theo quy trình PayOS. Khi xác nhận, PayOS có thể gửi payload mẫu không gắn với một payment đang lưu. Service xác minh chữ ký rồi ACK `200` payload hợp lệ không khớp giao dịch và ghi log; webhook sai chữ ký vẫn phải bị từ chối. Sau đó tiếp tục bằng một giao dịch checkout có `orderCode` và số tiền khớp dữ liệu Payment.
 
 ## 4. Kiểm tra luồng giao dịch
 

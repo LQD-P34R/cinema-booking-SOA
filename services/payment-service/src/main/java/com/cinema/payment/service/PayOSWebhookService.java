@@ -5,6 +5,8 @@ import com.cinema.payment.entity.PaymentProviderType;
 import com.cinema.payment.entity.PaymentStatus;
 import com.cinema.payment.repository.PaymentRepository;
 import com.cinema.payment.client.BookingPaymentResultClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -17,6 +19,8 @@ import vn.payos.model.webhooks.WebhookData;
 @Service
 @ConditionalOnProperty(name = "payment.provider", havingValue = "payos")
 public class PayOSWebhookService {
+
+    private static final Logger log = LoggerFactory.getLogger(PayOSWebhookService.class);
 
     private final PayOS payOS;
     private final PaymentRepository paymentRepository;
@@ -49,9 +53,16 @@ public class PayOSWebhookService {
             throw badRequest("Webhook payOS thiếu mã đơn hoặc số tiền");
         }
 
-        Payment payment = paymentRepository.findPayOSPaymentForUpdate(data.getOrderCode())
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Không tìm thấy giao dịch payOS tương ứng"));
+        var paymentResult = paymentRepository.findPayOSPaymentForUpdate(data.getOrderCode());
+        if (paymentResult.isEmpty()) {
+            // PayOS gửi payload mẫu khi xác nhận webhook URL. Webhook đã được SDK xác
+            // minh nhưng không đại diện cho payment của ứng dụng; ACK để PayOS hoàn tất
+            // xác nhận URL và ghi log để có thể đối soát nếu gặp event lạ khi vận hành.
+            log.warn("Bỏ qua webhook payOS hợp lệ nhưng không có giao dịch tương ứng; orderCode={}",
+                    data.getOrderCode());
+            return;
+        }
+        Payment payment = paymentResult.get();
 
         if (payment.getProvider() != PaymentProviderType.PAYOS
                 || !payment.getProviderOrderCode().equals(data.getOrderCode())
