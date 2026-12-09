@@ -10,6 +10,8 @@ RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 # của máy Windows (sẽ ghi đè lên thư viện vừa cài trong container và gây lỗi).
 COPY index.html vite.config.js ./
 COPY src ./src
+# Ảnh tĩnh (poster phim) nằm trong public/, Vite chép nguyên vào bản build
+COPY public ./public
 
 # Các biến VITE_* được "nướng" vào file JS lúc build, nên đổi giá trị là phải build lại.
 # VITE_API_URL phải là địa chỉ Gateway mà TRÌNH DUYỆT truy cập được (không phải tên service Docker).

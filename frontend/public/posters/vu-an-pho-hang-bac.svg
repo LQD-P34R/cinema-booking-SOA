@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450" width="300" height="450" font-family="'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+  <title>Vụ Án Phố Hàng Bạc</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#4b5563"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.8"/>
+    </linearGradient>
+  </defs>
+  <rect width="300" height="450" fill="url(#bg)"/>
+  <circle cx="250" cy="90" r="120" fill="#ffffff" fill-opacity="0.08"/>
+  <circle cx="30" cy="250" r="90" fill="#ffffff" fill-opacity="0.06"/>
+  <circle cx="170" cy="190" r="45" fill="#ffffff" fill-opacity="0.07"/>
+  <rect y="150" width="300" height="300" fill="url(#shade)"/>
+  <rect x="16" y="16" width="49" height="24" rx="6" fill="#000000" fill-opacity="0.55"/>
+  <text x="27" y="33" font-size="13" font-weight="700" fill="#ffffff">T16</text>
+  <text x="22" y="302" font-size="12" letter-spacing="3" fill="#ffffff" fill-opacity="0.85">HÌNH SỰ</text>
+  <g>
+    <text x="22" y="339" font-size="25" font-weight="800" fill="#ffffff">Vụ Án Phố Hàng</text>
+    <text x="22" y="372" font-size="25" font-weight="800" fill="#ffffff">Bạc</text>
+  </g>
+  <line x1="22" y1="398" x2="278" y2="398" stroke="#ffffff" stroke-opacity="0.3"/>
+  <text x="22" y="422" font-size="10" letter-spacing="4" fill="#ffffff" fill-opacity="0.7">CINEMA SAO VIỆT</text>
+  <text x="278" y="422" font-size="10" text-anchor="end" fill="#ffffff" fill-opacity="0.7">126 PHÚT</text>
+</svg>
